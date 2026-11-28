@@ -1,0 +1,7 @@
+# Already present in most ComfyUI installs
+transformers
+huggingface_hub
+scikit-image
+# Optional accelerators (used automatically when installed)
+# diso            GPU marching cubes
+# sageattention   attention backend "sage"
