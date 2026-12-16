@@ -95,8 +95,10 @@ class VecShapeModel:
             if isinstance(module, nn.Linear):
                 module.half()
         self.decoder = load_model(ShapeVAEDecoder, vae["architecture"], self.root / vae_dir / "model.safetensors")
-        if dit_attention == "sage":
-            log.warning("VecShape: sage attention gives NaN in the DiT (head_dim 128); using auto")
+        if dit_attention == "sage" and not attn.is_rocm():
+            # Upstream CUDA tests hit NaN in the DiT at head_dim 128; the ROCm SageAttention port
+            # was validated on this fork's gfx1101 test stack, so allow sage there.
+            log.warning("VecShape: sage attention gives NaN in the DiT (head_dim 128) on CUDA; using auto")
             dit_attention = "auto"
         set_matmul_mode(self.dit, dit_matmul)
         if decoder_matmul == "int8":
@@ -193,12 +195,13 @@ class VecShapeModelLoader:
             "required": {
                 "model": (_model_dirs(), {"tooltip": "Folder in ComfyUI/models with model_index.json, dit/ and vea/"}),
                 "dit_attention": (attn.BACKENDS, {"default": "auto", "tooltip":
-                    "Attention for the diffusion transformer. auto = exact SDPA (cuDNN SDPA on CUDA, "
-                    "portable PyTorch SDPA on ROCm). sage is blocked here (NaN at head_dim 128) and falls back to auto."}),
+                    "Attention for the diffusion transformer. auto = exact SDPA on CUDA (cuDNN), or "
+                    "SageAttention2 when installed on ROCm, else portable PyTorch SDPA. sage is strict "
+                    "(no silent fallback) and stays blocked for the DiT on CUDA (NaN at head_dim 128)."}),
                 "decoder_attention": (attn.BACKENDS, {"default": "auto", "tooltip":
-                    "Attention for the field decoder (head_dim 64). auto = PyTorch SDPA (exact; on ROCm this is "
-                    "plain SDPA, on CUDA cuDNN SDPA). sage = SageAttention2, ~12% faster on CUDA only; "
-                    "falls back to SDPA when not installed."}),
+                    "Attention for the field decoder (head_dim 64). auto = SageAttention2 when installed "
+                    "on ROCm, else PyTorch SDPA (cuDNN SDPA on CUDA). sage = SageAttention2, strict "
+                    "(raises if the package or configuration is unavailable)."}),
                 "dit_matmul": (UI_MATMUL_MODES, {"default": "fp16_accum", "tooltip":
                     "fp16_accum = fp16-accumulate GEMMs, ~27% faster sampling, mesh practically identical "
                     "in tests. fp16 = exact (fp32 accumulate)."}),

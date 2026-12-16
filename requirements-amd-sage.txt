@@ -1,0 +1,8 @@
+# Optional AMD SageAttention backend for ComfyUI-VecShape.
+# Tested on Windows 11, Radeon RX 7800 XT (gfx1101), Python 3.12.10,
+# PyTorch 2.15.0+rocm10.2.0 (HIP 7.17), ComfyUI 0.49.0.
+# Keep your existing ROCm PyTorch: none of these packages replace torch.
+--extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+triton-windows>=3.9,<3.10
+rocm-sdk-devel==10.2.0
+sageattention-rocm==2.2.0.post2
