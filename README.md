@@ -7,13 +7,13 @@ This repository is a fork of [Mstafa-awad/VecShape-ComfyUI-nodes](https://github
 ## Changes in this fork
 
 - **ROCm-safe `auto` attention** (`vecshape/models/attention.py`): on ROCm/HIP, `auto` selects PyTorch's portable `sdpa` directly instead of trying the CUDA-only `sdpa_cudnn` kernel first. CUDA behaviour is unchanged.
-- **Loader default** (`nodes.py`): `decoder_attention` now defaults to `auto` instead of `sage`. SageAttention is optional and not installed in the tested ROCm environment; `sage` remains selectable in the UI and still falls back to SDPA when unavailable.
-- **ROCm workflow**: added [`workflows/VecShape_image_to_mesh_rocm.json`](./workflows/VecShape_image_to_mesh_rocm.json). It is the upstream graph with `auto` attention for both DiT and decoder, the loader explicitly set to `VecShape_int8`, `SaveGLB` writing `3d/VecShape_humanoid`, and an added `VecShapeSaveOBJ` raw-OBJ saver writing `3d/VecShape_raw`. The `LoadImage` widget points at `example.png`; pick your own image in the node.
+- **Loader default** (`nodes.py`): `decoder_attention` now defaults to `auto` instead of `sage`. SageAttention is optional: when it is not installed, `auto` uses portable PyTorch SDPA; selecting `sage` explicitly raises an actionable error rather than silently falling back.
+- **ROCm workflow**: added [`workflows/VecShape_image_to_mesh_rocm.json`](./workflows/VecShape_image_to_mesh_rocm.json). It is the upstream graph with `auto` attention for both DiT and decoder, the loader explicitly set to `VecShape_int8`, `SaveGLB` writing `3d/VecShape`, and an added `VecShapeSaveOBJ` raw-OBJ saver writing `3d/VecShape_raw`. The `LoadImage` widget points at `example.png`; pick your own image in the node.
 - **SageAttention on ROCm** (`vecshape/models/attention.py`, `nodes.py`): when `sageattention-rocm` is installed, `auto` prefers SageAttention for both DiT and decoder on ROCm; otherwise it uses portable PyTorch SDPA. Selecting `sage` explicitly is strict — missing package, unsupported tensor configuration or a kernel failure raises an error with context instead of silently falling back. On CUDA the DiT `sage` block remains (upstream saw NaN at head_dim 128); on ROCm it is allowed. Optional dependencies are in [`requirements-amd-sage.txt`](./requirements-amd-sage.txt).
 
 ## Tested environment
 
-The fork changes were verified with one complete image-to-mesh prompt on this setup:
+The fork changes were verified with complete image-to-mesh prompts on this setup:
 
 | Component | Version |
 | --- | --- |
@@ -79,7 +79,7 @@ The VecShape Python environment was created following the [VecShape `amd-rocm-wi
 
    That file pins `triton-windows>=3.9,<3.10` (tested: 3.9.0.post30), `rocm-sdk-devel==10.2.0` from AMD's `whl-next` index (tested: 10.2.0) and `sageattention-rocm==2.2.0.post2`. With it installed, the loader's `auto` setting uses SageAttention on ROCm for the DiT and decoder. The first RDNA3 call compiles the native `gfx11` kernel with hipRTC (about 23 s in a standalone test; cached under `%LOCALAPPDATA%\sageattention\cache`, later calls milliseconds). Set `SAGEATTN_NATIVE=0` to force the Triton fallback; `SAGEATTN_NATIVE=1` requires the native kernel and raises if it cannot run.
 
-5. **Create the INT8 model.** The node is designed around the quantized INT8 checkpoint (3.8 GB instead of 15 GB). Put the original VecShape weights in a source folder with `dit/model.safetensors`, `vea/model.safetensors` (the VAE decoder folder named `vea`), the JSON configs and `model_index.json`; then run:
+5. **Create the INT8 model.** The node is designed around the quantized INT8 checkpoint (3.8 GB instead of 15 GB). Put the original VecShape weights in a source folder with `dit/model.safetensors`, the JSON configs and `model_index.json`, and name the VAE decoder folder `vea` (`vea/model.safetensors`) — the Hugging Face snapshot names it `vae_decoder`, so copy or rename that folder to `vea`. Then run:
 
    ```bash
    python custom_nodes/ComfyUI-VecShape/tools/quantize_vecshape.py ../VecShape_src models/VecShape_int8
@@ -98,9 +98,9 @@ The VecShape Python environment was created following the [VecShape `amd-rocm-wi
    python main.py --listen 127.0.0.1 --port 8188
    ```
 
-   Open `http://127.0.0.1:8188` and load [`workflows/VecShape_image_to_mesh_rocm.json`](./workflows/VecShape_image_to_mesh_rocm.json) (copy it into `user/default/workflows/` to pick it from the workflow list).
+   Open `http://127.0.0.1:8188` and load [`workflows/VecShape_image_to_mesh_rocm.json`](./workflows/VecShape_image_to_mesh_rocm.json) (copy it into `ComfyUI/user/default/workflows/` to pick it from the workflow list).
 
-8. **Queue the prompt.** Outputs are written to `output/3d/`: `VecShape_humanoid_*.glb` from core `SaveGLB` and `VecShape_raw_*.obj` from `VecShapeSaveOBJ`.
+8. **Queue the prompt.** With the workflow's default prefixes, outputs are written to `output/3d/`: `VecShape_*.glb` from core `SaveGLB` and `VecShape_raw_*.obj` from `VecShapeSaveOBJ` (the tested runs below used the GLB prefix `3d/VecShape_humanoid`).
 
 ## Measured on RX 7800 XT (this fork)
 
@@ -110,7 +110,7 @@ Settings for both runs: 50 steps, 4096 latents, guidance scale 5.0, seed 0, reso
 
 | Phase | Time | Peak VRAM | Notes |
 | --- | ---: | ---: | --- |
-| Load INT8 model to CPU | 12.7 s | — | 264 int8 linear layers; VAE decoder shape tokens on the same load |
+| Load INT8 model to CPU | 12.7 s | — | DiT (264 int8 linear layers) and VAE decoder both loaded on CPU |
 | Image encoder (DINOv2-large) | 4.22 s | 1.27 GiB | runs after the BiRefNet background mask |
 | DiT sampling (49 non-zero steps, 4096 latents) | 102.49 s | 4.76 GiB | 2,450 `sdpa` calls; includes moving the DiT between CPU and GPU |
 | Field decode (513³ lattice) | 11.03 s | 3.11 GiB | 141 `sdpa` calls |
@@ -152,10 +152,10 @@ The first standalone SageAttention call compiled the native gfx11 kernel with hi
 
 ## ROCm notes and limitations
 
-- **Attention backends.** On ROCm, `auto` prefers SageAttention for the DiT and decoder when `sageattention-rocm` is installed and the tensor configuration is supported; otherwise it uses portable PyTorch SDPA (`sdpa` can always be forced). Selecting `sage` explicitly is strict: a missing package, unsupported configuration or kernel error raises an error with context and does not silently fall back to SDPA. In the tested PyTorch 2.15.0+rocm10.2.0 build, forcing `sdpa_cudnn`, `sdpa_flash` or `sdpa_efficient` raised `RuntimeError: No available kernel`; the non-sage path catches that and falls back to plain SDPA. `kitchen_int8` and `flash_attn` need optional packages that are not installed in the tested venv.
+- **Attention backends.** On ROCm, `auto` prefers SageAttention for the DiT and decoder when `sageattention-rocm` is installed and the tensor configuration is supported; otherwise it uses portable PyTorch SDPA (`sdpa` can always be forced). Selecting `sage` explicitly is strict: a missing package, unsupported configuration or kernel error raises an error with context and does not silently fall back to SDPA. In the tested PyTorch 2.15.0+rocm10.2.0 build, forcing `sdpa_cudnn`, `sdpa_flash` or `sdpa_efficient` raised `RuntimeError: No available kernel` on a test shape; the non-sage path catches that and falls back to plain SDPA. `comfy_kitchen` 0.2.44 is installed as a ComfyUI dependency but reports `int8_attention_is_available` as `False` on this ROCm device, so `kitchen_int8` falls back to SDPA; `flash_attn` is not installed.
 - **SageAttention notes.** `sageattention-rocm==2.2.0.post2` was validated upstream on ROCm 7.2.1 / PyTorch 2.9.1; this fork tested it on the newer ROCm 10.2 / PyTorch 2.15 stack above, with both the native gfx11 kernel and the forced Triton fallback. The native kernel handles the VecShape shapes tested (head dims 64 and 128, fp16, NHD, no mask, unequal q/kv lengths allowed); masked attention, FP8 P·V (RDNA3 has no FP8 matrix instructions) and non-fp16/bf16 inputs are unsupported by the native path. `triton-windows` prints a benign warning that `TRITON_DEFAULT_FP_FUSION` is unset.
 - **fp16 accumulation.** `torch.backends.cuda.matmul.allow_fp16_accumulation` is available in this ROCm build: a 512×512 fp16 matmul ran finite with 2.07e-4 relative error versus an fp32 reference. The upstream "~27 % faster sampling" claim was measured on CUDA and is not claimed for ROCm.
-- **Marching cubes.** `diso` (GPU marching cubes) was not installed, so `auto` used the slower CPU scikit-image path (2.1–2.2 s here). Selecting `gpu` without `diso` raises an error.
+- **Marching cubes.** `diso` (GPU marching cubes) was not installed, so `auto` used the slower CPU scikit-image path (2.1–2.5 s across the runs here). Selecting `gpu` without `diso` raises an error.
 - **Untested on ROCm:** `keep_on_gpu=true`, the INT8 W8A8 matmul mode (hidden from the UI upstream), `--vae-int8`, bf16 inputs through the node, `SAGEATTN_ROCM_CONFIG` tuning, and GPUs other than the RX 7800 XT.
 - **Upstream measurements** below were made by the upstream author on an RTX 5050 Laptop 8 GB with CUDA; they were not re-run for this fork.
 
@@ -231,23 +231,23 @@ Every run prints timings, peak VRAM and the attention kernels that actually ran,
 `[VecShape] DiT sampling (...): 41.2s, peak VRAM 5.31 GiB; attention kernels {'sdpa_cudnn': 2450}`.
 
 1. **Attention backend** (Loader), for the DiT and the decoder separately:
-   - `auto`: cuDNN SDPA on CUDA; SageAttention on ROCm when installed, else portable SDPA. Exact. Start here.
-   - `sdpa_flash` / `sdpa_efficient` / `sdpa`: other exact PyTorch kernels (not available in the tested ROCm build; they fall back to `sdpa`).
+   - `auto`: cuDNN SDPA on CUDA; SageAttention on ROCm when installed, else portable SDPA. Start here. The SDPA path is exact; SageAttention is INT8-quantized (cosine ≥ 0.99992 vs SDPA in the fork's tests).
+   - `sdpa`: PyTorch SDPA (exact; works in the tested ROCm build). `sdpa_cudnn` / `sdpa_flash` / `sdpa_efficient`: other exact kernels, not available in the tested ROCm build (they fall back to `sdpa`).
    - `sage`: SageAttention 2.2 with INT8 QK. Strict when selected (raises instead of silently falling back). On ROCm install `sageattention-rocm` (see fork install notes); on CUDA the DiT keeps its upstream NaN block.
    - `kitchen_int8`: comfy_kitchen INT8 attention.
    - `flash_attn`: only if the flash-attn package is installed.
 
-   A backend that can't run a given shape logs one warning and falls back to SDPA. The decoder field has head_dim 64 and runs millions of queries against 4096 keys, so this is where the attention choice matters most.
+   A backend that can't run a given shape logs one warning and falls back to SDPA (except explicit `sage`, which raises). The decoder field has head_dim 64 and runs millions of queries against 4096 keys, so this is where the attention choice matters most.
 2. **chunk_size** (Decode): larger is faster until VRAM runs out. Try 32768 → 65536 → 131072.
 3. **band_width** (Decode): 0.95 is the released setting. Lower values (0.5–0.7) evaluate far fewer points. Cells where the sign changes are always refined, so the surface itself can't be skipped. Only very thin parts that fall between coarse samples are at risk.
 4. **steps** (Sampler): 50 is the default. Try 30 or 25 and compare.
-5. **resolution** (Decode): 512 is the released setting. Higher values only sample the same field more densely, and the level of detail is set by the 4096 latents. That matches your friend's result of no gain at 1024 or 1536. Above 512 the meshes just get heavier, and 768 or more needs a lot more VRAM in the grid stage.
+5. **resolution** (Decode): 512 is the released setting. Higher values only sample the same field more densely, and the level of detail is set by the 4096 latents. Above 512 the meshes just get heavier, and 768 or more needs a lot more VRAM in the grid stage.
 
 ### Changes vs upstream VecShape that don't change the result
 
 - The last Euler step has dt = 0 in the upstream schedule, so it is skipped. This saves one of the 50 DiT calls.
 - The decoder's key/value projection is computed once per mesh instead of once per chunk.
-- Marching cubes runs on the GPU (`diso`), with scikit-image as the fallback.
+- Marching cubes runs on the GPU (`diso`) when installed, with scikit-image as the fallback (the tested ROCm environment used the CPU fallback).
 - The image preprocessing matches upstream's RGBA path: crop to the mask bounding box, composite on white, centre-pad to a square, bilinear resize to 1024, then 518 for DINOv2. Upstream's RGB-only path swaps R and B by accident. This port always feeds correct RGB.
 
 ### Re-quantizing
