@@ -136,15 +136,17 @@ SageAttention mesh: 369,463 vertices, 738,934 faces, watertight and winding-cons
 
 ### Attention kernel microbenchmarks (RX 7800 XT, fp16, NHD, non-causal)
 
-Median of 5 runs after warm-up. Native = `SAGEATTN_NATIVE=1` (forces the hipRTC gfx11 kernel, raising if unavailable); Triton = `SAGEATTN_NATIVE=0`; SDPA = the node's `F.scaled_dot_product_attention` transpose path. Cosine similarity and max absolute error compare native SageAttention with SDPA on the same random inputs.
+Median of 5 runs after warm-up, run sequentially on an otherwise idle GPU (15.84 GiB free before each pass). Native = `SAGEATTN_NATIVE=1` (forces the hipRTC gfx11 kernel, raising if unavailable); Triton = `SAGEATTN_NATIVE=0`; SDPA = the node's `F.scaled_dot_product_attention` transpose path. For SDPA queries longer than 4096 rows, the query dimension is processed in 4096-row slices (same math; avoids a multi-GB attention-matrix allocation). Peak is `torch.cuda.max_memory_allocated()` during the timed loop. Cos sim and max abs err compare native SageAttention with SDPA on the same random inputs.
 
-| Shape (q × k) | Native sage | Triton sage | SDPA | Cos sim | Max abs err |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| DiT self: 2×4097×24×128 | 9.34 ms | 9.63 ms | 108.90 ms | 0.9999208 | 0.00562 |
-| DiT cross: q 4097, kv 1370, 24×128 | 3.53 ms | 3.58 ms | 35.40 ms | 0.9999211 | 0.01221 |
-| Decoder self: 1×4096×24×64 | 3.75 ms | 2.62 ms | 42.52 ms | 0.9999261 | 0.00378 |
-| Field cross: q 8192, kv 4096, 24×64 | 4.71 ms | 4.97 ms | 82.06 ms | 0.9999261 | 0.00427 |
-| Field chunk: q 32768, kv 4096, 24×64 | 21.50 ms | 19.17 ms | 2448.03 ms | 0.9999270 | 0.00647 |
+| Shape (q × k) | Native sage | Triton sage | SDPA | Speedup (native vs SDPA) | Cos sim | Max abs err | Native peak | Triton peak | SDPA peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DiT self: 2×4097×24×128 | 9.32 ms | 12.88 ms | 127.36 ms | 13.7× | 0.9999211 | 0.00562 | 384 MiB | 384 MiB | 7490 MiB |
+| DiT cross: q 4097, kv 1370, 24×128 | 3.82 ms | 5.25 ms | 37.39 ms | 9.8× | 0.9999218 | 0.00854 | 320 MiB | 320 MiB | 2697 MiB |
+| Decoder self: 1×4096×24×64 | 3.65 ms | 3.58 ms | 43.30 ms | 11.9× | 0.9999266 | 0.00409 | 96 MiB | 96 MiB | 3600 MiB |
+| Field cross: q 8192, kv 4096, 24×64 | 4.59 ms | 5.02 ms | 84.84 ms | 18.5× | 0.9999271 | 0.00757 | 126 MiB | 120 MiB | 3636 MiB |
+| Field chunk: q 32768, kv 4096, 24×64 | 17.18 ms | 18.95 ms | 347.82 ms | 20.2× | 0.9999260 | 0.00952 | 378 MiB | 366 MiB | 3852 MiB |
+
+Native is faster on four of the five shapes; Triton is marginally faster only on decoder self-attention (3.58 vs 3.65 ms). Both have cosine ≥ 0.99992 against SDPA and use 0.1–0.4 GiB in these shapes, versus 2.6–7.5 GiB for SDPA (7.5 GiB for the 4097-token DiT self-attention alone). First-call timings ranged from 5.9 to 1722.9 ms for native (one-time kernel/cache loading) and 6.1 to 1190.4 ms for Triton (JIT compile).
 
 The first standalone SageAttention call compiled the native gfx11 kernel with hipRTC in 23.26 s; the second call took 9 ms. The compiled kernel is cached at `%LOCALAPPDATA%\sageattention\cache\native\`.
 
