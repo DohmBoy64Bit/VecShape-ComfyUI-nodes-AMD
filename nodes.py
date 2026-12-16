@@ -193,11 +193,12 @@ class VecShapeModelLoader:
             "required": {
                 "model": (_model_dirs(), {"tooltip": "Folder in ComfyUI/models with model_index.json, dit/ and vea/"}),
                 "dit_attention": (attn.BACKENDS, {"default": "auto", "tooltip":
-                    "Attention for the diffusion transformer. auto = cuDNN SDPA (exact). "
-                    "sage is blocked here (NaN at head_dim 128) and falls back to auto."}),
-                "decoder_attention": (attn.BACKENDS, {"default": "sage", "tooltip":
-                    "Attention for the field decoder (head_dim 64). sage = SageAttention2, ~12% faster "
-                    "decode, same mesh in tests. auto = exact cuDNN SDPA."}),
+                    "Attention for the diffusion transformer. auto = exact SDPA (cuDNN SDPA on CUDA, "
+                    "portable PyTorch SDPA on ROCm). sage is blocked here (NaN at head_dim 128) and falls back to auto."}),
+                "decoder_attention": (attn.BACKENDS, {"default": "auto", "tooltip":
+                    "Attention for the field decoder (head_dim 64). auto = PyTorch SDPA (exact; on ROCm this is "
+                    "plain SDPA, on CUDA cuDNN SDPA). sage = SageAttention2, ~12% faster on CUDA only; "
+                    "falls back to SDPA when not installed."}),
                 "dit_matmul": (UI_MATMUL_MODES, {"default": "fp16_accum", "tooltip":
                     "fp16_accum = fp16-accumulate GEMMs, ~27% faster sampling, mesh practically identical "
                     "in tests. fp16 = exact (fp32 accumulate)."}),

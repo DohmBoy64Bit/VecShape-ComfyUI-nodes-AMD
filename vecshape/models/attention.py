@@ -119,11 +119,19 @@ _KERNELS = {
 _LOW_PRECISION_ONLY = {"sdpa_cudnn", "sdpa_flash", "sage", "kitchen_int8", "flash_attn"}
 
 
+def _is_rocm():
+    return getattr(torch.version, "hip", None) is not None
+
+
 def attention(query, key, value):
     """Softmax attention of every query over every key."""
     dtype = value.dtype
     query, key = query.to(dtype), key.to(dtype)
-    chain = ["sdpa_cudnn", "sdpa"] if _current == "auto" else [_current, "sdpa"]
+    if _current == "auto":
+        # cuDNN SDPA is CUDA-only; on ROCm/HIP go straight to PyTorch's portable SDPA.
+        chain = ["sdpa"] if _is_rocm() else ["sdpa_cudnn", "sdpa"]
+    else:
+        chain = [_current, "sdpa"]
     for name in chain:
         if name == "sdpa":
             break
