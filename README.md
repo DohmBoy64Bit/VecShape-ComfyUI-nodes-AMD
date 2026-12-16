@@ -132,7 +132,7 @@ Baseline mesh: 370,168 vertices, 740,360 faces, 32.4 MB OBJ; bounds 0.786 × 2.0
 
 Speedup versus the SDPA baseline: DiT sampling 102.49 → 86.43 s (1.19×), field decode 11.03 → 7.63 s (1.45×), whole prompt 137.33 → 116.66 s (1.18×). Attention calls in the log changed from `{'sdpa': 2450}` / `{'sdpa': 141}` to `{'sage': 2450}` / `{'sage': 141}`.
 
-SageAttention mesh: 369,463 vertices, 738,934 faces, watertight and winding-consistent; bounds [-0.3919, -1.0001, -0.2206] to [0.3928, 0.9990, 0.2302]. Compared with the SDPA baseline: volume −0.046 %, surface area −0.153 %, bounding-box extents within 0.2 %, and 100,000-point surface-sampled chamfer mean 0.00348, median 0.00328, p95 0.00650, max 0.01361 model units.
+SageAttention mesh: 369,463 vertices, 738,934 faces, watertight and winding-consistent; bounds [-0.3919, -1.0001, -0.2206] to [0.3928, 0.9990, 0.2302]. Compared with the SDPA baseline: volume −0.046 %, surface area −0.153 %, bounding-box extents within 0.2 %, and 100,000-point surface-sampled chamfer mean 0.00348, median 0.00328, p95 0.00650, max 0.01361 model units. `SaveGLB` was also exercised with the SageAttention mesh: a 13.3 MB GLB with the same 369,463 vertices / 738,934 faces, watertight and winding-consistent.
 
 ### Attention kernel microbenchmarks (RX 7800 XT, fp16, NHD, non-causal)
 
